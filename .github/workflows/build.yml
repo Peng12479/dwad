@@ -1,0 +1,53 @@
+name: Build Penguin Client jar
+
+on:
+  push:
+  workflow_dispatch:   # adds a "Run workflow" button
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      # Works with the project files in the repo, or with just the zip uploaded.
+      - name: Find the project
+        run: |
+          if [ -f build.gradle ]; then
+            echo "PROJECT=." >> "$GITHUB_ENV"
+          else
+            zip=$(ls penguin-client*.zip 2>/dev/null | sort -V | tail -n 1)
+            if [ -z "$zip" ]; then
+              echo "::error::No build.gradle and no penguin-client zip in the repository"
+              exit 1
+            fi
+            echo "Building from $zip"
+            unzip -q "$zip" -d unpacked
+            found=$(find unpacked -name build.gradle | head -n 1)
+            if [ -z "$found" ]; then
+              echo "::error::The zip has no build.gradle inside"
+              exit 1
+            fi
+            echo "PROJECT=$(dirname "$found")" >> "$GITHUB_ENV"
+          fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build and test
+        working-directory: ${{ env.PROJECT }}
+        run: bash gradlew build --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: penguin-client-jar
+          path: ${{ env.PROJECT }}/build/libs/*.jar
+          if-no-files-found: error
